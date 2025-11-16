@@ -1,0 +1,101 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Simple XR — Camera + AI (Object Detect)</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    body { margin:0; font-family: Arial, sans-serif; display:flex; flex-direction:column; align-items:center; background:#111; color:#eee; height:100vh; }
+    #container{ position:relative; width:90vw; max-width:900px; margin-top:12px; }
+    video, canvas { width:100%; height:auto; border-radius:12px; box-shadow:0 6px 24px rgba(0,0,0,0.6); }
+    #status { margin-top:10px; font-size:14px; opacity:0.9; }
+    .label { position:absolute; padding:4px 6px; background:rgba(0,0,0,0.6); color:#fff; font-size:13px; border-radius:4px; pointer-events:none; }
+  </style>
+</head>
+<body>
+  <h2>Simple XR — Camera + AI</h2>
+  <div id="container">
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="overlay"></canvas>
+  </div>
+  <div id="status">Loading model…</div>
+
+  <!-- TensorFlow.js and coco-ssd model -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd"></script>
+
+  <script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('overlay');
+    const ctx = canvas.getContext('2d');
+    const status = document.getElementById('status');
+
+    async function startCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+        video.srcObject = stream;
+        await video.play();
+        // size canvas to video
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+      } catch (err) {
+        status.textContent = 'Camera access denied or not available: ' + err.message;
+        throw err;
+      }
+    }
+
+    async function run() {
+      status.textContent = 'Starting camera…';
+      await startCamera();
+
+      status.textContent = 'Loading AI model (coco-ssd)…';
+      const model = await cocoSsd.load();
+      status.textContent = 'Model loaded — detecting...';
+
+      // detection loop
+      async function detectFrame() {
+        // resize canvas if video size changed
+        if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+        }
+
+        const predictions = await model.detect(video, 5);
+        // clear
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        // draw semi-transparent overlay background (optional)
+        // ctx.fillStyle = 'rgba(0,0,0,0.0)';
+        // ctx.fillRect(0,0,canvas.width,canvas.height);
+
+        predictions.forEach(pred => {
+          const [x, y, w, h] = pred.bbox;
+          // box
+          ctx.lineWidth = Math.max(2, Math.round(canvas.width/400));
+          ctx.strokeStyle = '#00FFAA';
+          ctx.strokeRect(x, y, w, h);
+          // label background
+          ctx.fillStyle = 'rgba(0,0,0,0.6)';
+          const text = `${pred.class} ${(pred.score*100).toFixed(0)}%`;
+          ctx.font = `${Math.max(14, Math.round(canvas.width/60))}px Arial`;
+          const textWidth = ctx.measureText(text).width + 8;
+          ctx.fillRect(x, Math.max(0, y - 28), textWidth, 24);
+          // label text
+          ctx.fillStyle = '#fff';
+          ctx.fillText(text, x + 4, Math.max(14, y - 10));
+        });
+
+        // small status
+        status.textContent = `Detecting — ${predictions.length} object(s)`;
+        requestAnimationFrame(detectFrame);
+      }
+
+      detectFrame();
+    }
+
+    run().catch(err => {
+      console.error(err);
+      status.textContent = 'Error: ' + err.message;
+    });
+  </script>
+</body>
+</html>
